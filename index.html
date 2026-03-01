@@ -1,0 +1,792 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>购房决策雷达 · 买还是不买？</title>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@400;600;700&family=DM+Mono:wght@400;500&family=Bebas+Neue&display=swap" rel="stylesheet">
+<!-- 引入 Chart.js 用于绘制雷达图 -->
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<style>
+  :root {
+    /* 调色盘：明亮金融风 */
+    --bg: #f7f9fc;
+    --surface: #ffffff;
+    --card: #ffffff;
+    --border: #e2e8f0;
+    --accent: #c2410c; /* 深橙色，保证白色背景上的可读性 */
+    --accent-light: #ffedd5;
+    --accent2: #0369a1;
+    --accent3: #7e22ce;
+    --text: #1e293b;    /* 主文字颜色 */
+    --muted: #64748b;   /* 辅助文字颜色 */
+    --danger: #dc2626;
+    --success: #16a34a;
+    --shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Noto Serif SC', serif;
+    min-height: 100vh;
+    line-height: 1.8; /* 增加行高 */
+  }
+
+  /* 浅色网格背景 */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image:
+      linear-gradient(rgba(194,65,12,0.03) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(194,65,12,0.03) 1px, transparent 1px);
+    background-size: 40px 40px;
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .container {
+    max-width: 1000px; /* 稍微加宽以容纳雷达图 */
+    margin: 0 auto;
+    padding: 40px 20px 100px;
+    position: relative;
+    z-index: 1;
+  }
+
+  /* Header */
+  .header {
+    text-align: center;
+    margin-bottom: 60px;
+  }
+
+  .header-tag {
+    font-family: 'DM Mono', monospace;
+    font-size: 14px; /* 增大字体 */
+    letter-spacing: 2px;
+    color: var(--accent);
+    background: var(--accent-light);
+    display: inline-block;
+    padding: 6px 14px;
+    border-radius: 4px;
+    margin-bottom: 20px;
+  }
+
+  .header h1 {
+    font-family: 'Bebas Neue', sans-serif;
+    font-size: clamp(48px, 8vw, 84px);
+    letter-spacing: 2px;
+    line-height: 1;
+    color: var(--text);
+    margin-bottom: 20px;
+  }
+
+  .header p {
+    font-size: 20px; /* 增大字体 */
+    color: var(--muted);
+    font-weight: 400;
+  }
+
+  /* Sticky Score Bar - 优化为白色磨砂玻璃 */
+  .score-bar-sticky {
+    position: sticky;
+    top: 0;
+    z-index: 100;
+    background: rgba(255, 255, 255, 0.85);
+    backdrop-filter: blur(12px);
+    border-bottom: 1px solid var(--border);
+    padding: 16px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 30px;
+    box-shadow: 0 2px 10px rgba(0,0,0,0.05);
+  }
+
+  .score-display {
+    font-family: 'Bebas Neue', sans-serif;
+    font-size: 48px;
+    color: var(--accent);
+    line-height: 1;
+    min-width: 90px;
+    text-align: right;
+  }
+
+  .score-label {
+    font-family: 'DM Mono', monospace;
+    font-size: 13px; /* 增大字体 */
+    font-weight: 600;
+    color: var(--muted);
+    text-transform: uppercase;
+  }
+
+  .score-bar-track {
+    flex: 1;
+    max-width: 450px;
+    height: 8px;
+    background: var(--border);
+    border-radius: 10px;
+    overflow: hidden;
+  }
+
+  .score-bar-fill {
+    height: 100%;
+    width: 0%;
+    background: linear-gradient(90deg, var(--accent2), var(--accent));
+    transition: width 0.6s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  /* Card Styles */
+  .questions {
+    display: flex;
+    flex-direction: column;
+    gap: 30px;
+  }
+
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 35px;
+    position: relative;
+    box-shadow: var(--shadow);
+    transition: transform 0.2s;
+  }
+
+  .card:hover {
+    transform: translateY(-2px);
+    border-color: var(--accent);
+  }
+
+  .card-num {
+    font-family: 'Bebas Neue', sans-serif;
+    font-size: 72px;
+    color: rgba(0,0,0,0.03); /* 即使亮色背景下也作为装饰背景 */
+    position: absolute;
+    top: 10px;
+    right: 25px;
+    z-index: 0;
+  }
+
+  .card-title {
+    position: relative;
+    font-size: 24px; /* 增大字体 */
+    font-weight: 700;
+    color: var(--text);
+    margin-bottom: 12px;
+    z-index: 1;
+  }
+
+  .card-desc {
+    position: relative;
+    font-size: 18px; /* 增大字体 */
+    color: var(--muted);
+    margin-bottom: 30px;
+    z-index: 1;
+  }
+
+  /* Slider Row */
+  .slider-row {
+    display: flex;
+    align-items: center;
+    gap: 25px;
+    background: #f8fafc;
+    padding: 20px;
+    border-radius: 8px;
+  }
+
+  .slider-wrapper { flex: 1; }
+
+  .slider-labels {
+    display: flex;
+    justify-content: space-between;
+    margin-bottom: 12px;
+  }
+
+  .slider-label-item {
+    font-family: 'DM Mono', monospace;
+    font-size: 15px; /* 增大字体 */
+    font-weight: 600;
+    color: var(--muted);
+  }
+
+  input[type="range"] {
+    -webkit-appearance: none;
+    width: 100%;
+    height: 6px;
+    background: var(--border);
+    border-radius: 3px;
+    outline: none;
+  }
+
+  input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 24px;
+    height: 24px;
+    background: var(--accent);
+    border-radius: 50%;
+    cursor: pointer;
+    border: 3px solid white;
+    box-shadow: 0 2px 4px rgba(0,0,0,0.2);
+  }
+
+  .score-badge {
+    font-family: 'Bebas Neue', sans-serif;
+    font-size: 42px;
+    color: var(--accent);
+    min-width: 50px;
+    text-align: center;
+  }
+
+  /* Level Tiers */
+  .levels {
+    display: flex;
+    margin-top: 20px;
+    background: #f1f5f9;
+    border-radius: 8px;
+    padding: 4px;
+  }
+
+  .level-item {
+    flex: 1;
+    text-align: center;
+    padding: 12px 8px;
+    font-size: 15px; /* 增大字体 */
+    border-radius: 6px;
+    color: var(--muted);
+    transition: all 0.3s;
+    line-height: 1.5;
+  }
+
+  .level-item .level-score {
+    display: block;
+    font-weight: 700;
+    font-size: 17px; /* 增大字体 */
+    margin-bottom: 4px;
+  }
+
+  .level-item.active {
+    background: white;
+    color: var(--text);
+    box-shadow: 0 2px 4px rgba(0,0,0,0.05);
+    font-weight: 600;
+  }
+
+  /* Result Section */
+  .result-section {
+    margin-top: 60px;
+    background: white;
+    border: 2px solid var(--border);
+    border-radius: 16px;
+    box-shadow: 0 20px 25px -5px rgba(0,0,0,0.1);
+    overflow: hidden;
+  }
+
+  .result-header {
+    padding: 40px;
+    text-align: center;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .result-label {
+    font-family: 'DM Mono', monospace;
+    font-size: 15px; /* 增大字体 */
+    color: var(--muted);
+    letter-spacing: 2px;
+    margin-bottom: 10px;
+  }
+
+  .result-score-big {
+    font-family: 'Bebas Neue', sans-serif;
+    font-size: 120px;
+    line-height: 1;
+    margin-bottom: 20px;
+  }
+
+  .result-body { padding: 40px; }
+
+  .verdict {
+    font-size: 30px; /* 增大字体 */
+    font-weight: 700;
+    margin-bottom: 20px;
+    text-align: center;
+  }
+
+  .verdict-desc {
+    font-size: 18px; /* 增大字体 */
+    line-height: 1.8;
+    color: var(--text);
+    background: #f8fafc;
+    padding: 24px;
+    border-radius: 12px;
+    border-left: 4px solid var(--accent);
+  }
+
+  /* 雷达图容器 */
+  .radar-container {
+    margin-top: 40px;
+    background: #f8fafc;
+    padding: 30px;
+    border-radius: 12px;
+    border: 1px solid var(--border);
+  }
+
+  .radar-title {
+    font-size: 20px;
+    font-weight: 700;
+    color: var(--text);
+    margin-bottom: 20px;
+    text-align: center;
+  }
+
+  /* Breakdown Grid */
+  .breakdown {
+    margin-top: 40px;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+    gap: 16px;
+  }
+
+  .breakdown-item {
+    background: #f8fafc;
+    padding: 16px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+  }
+
+  .breakdown-name { font-size: 15px; color: var(--muted); margin-bottom: 5px; } /* 增大字体 */
+  .breakdown-val { font-family: 'Bebas Neue', sans-serif; font-size: 26px; color: var(--text); } /* 增大字体 */
+
+  /* Color Zone Bar */
+  .zones { height: 12px; border-radius: 6px; margin: 20px 0; background: #eee; position: relative; overflow: visible;}
+  .zone-danger { background: var(--danger); opacity: 0.6; border-radius: 6px 0 0 6px;}
+  .zone-warn { background: var(--accent); opacity: 0.6; }
+  .zone-good { background: var(--success); opacity: 0.6; border-radius: 0 6px 6px 0;}
+  
+  .zone-indicator {
+    width: 20px; height: 20px; border: 4px solid white; background: var(--text);
+    top: -4px; box-shadow: 0 2px 4px rgba(0,0,0,0.3);
+  }
+
+  @media (max-width: 600px) {
+    .container { padding-top: 20px; }
+    .card { padding: 25px 20px; }
+    .slider-row { flex-direction: column; align-items: stretch; gap: 10px; }
+    .score-badge { text-align: left; font-size: 32px; }
+    .result-score-big { font-size: 80px; }
+    .radar-container { padding: 20px; }
+  }
+</style>
+</head>
+<body>
+
+<div class="score-bar-sticky">
+  <div>
+    <div class="score-label">总分</div>
+    <div class="score-display" id="topScore">0</div>
+  </div>
+  <div class="score-bar-track">
+    <div class="score-bar-fill" id="topFill"></div>
+  </div>
+  <div>
+    <div class="score-label">目标</div>
+    <div class="score-display" style="color: #cbd5e1; font-size: 32px;">100</div>
+  </div>
+</div>
+
+<div class="container">
+  <div class="header">
+    <div class="header-tag">Buy A House 1.0</div>
+    <h1>买房 or 不买房</h1>
+    <p>购房决策BOT</p>
+  </div>
+
+  <div class="questions" id="questions"></div>
+
+  <div class="result-section" id="result">
+    <div class="result-header">
+      <div class="result-label">/ FINAL SCORE /</div>
+      <div class="result-score-big" id="resultScore">0</div>
+      <div class="zones" style="display:flex;">
+        <div class="zone zone-danger" style="flex:50"></div>
+        <div class="zone zone-warn" style="flex:20"></div>
+        <div class="zone zone-good" style="flex:30"></div>
+        <div class="zone-indicator" id="zoneIndicator" style="position:absolute;"></div>
+      </div>
+      <div class="zone-labels" style="display:flex; justify-content:space-between; font-size:13px; color:var(--muted); font-family:monospace; margin-top:10px;">
+        <span>0 (观望)</span>
+        <span>50 (博弈)</span>
+        <span>70 (可买)</span>
+        <span>100</span>
+      </div>
+    </div>
+    <div class="result-body">
+      <div class="verdict" id="verdict"></div>
+      <div class="verdict-desc" id="verdictDesc"></div>
+      
+      <!-- 雷达图区域 -->
+      <div class="radar-container">
+        <div class="radar-title">📊 购房决策雷达图</div>
+        <canvas id="radarChart"></canvas>
+      </div>
+
+      <div class="breakdown" id="breakdown"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+// 这里保持你原本的 JS 逻辑，没有任何功能损耗
+const questions = [
+  {
+    title: "需求紧迫性",
+    desc: "结婚、孩子上学等刚性需求",
+    levels: [
+      { score: 0, label: "需求柔性", desc: "无需入住新房" },
+      { score: 5, label: "需求刚性", desc: "3年内无需入住" },
+      { score: 10, label: "需求刚性", desc: "1-3年内需入住" }
+    ]
+  },
+  {
+    title: "月供收入比",
+    desc: "月供 / 家庭可支配月收入",
+    levels: [
+      { score: 0, label: "> 50%", desc: "压力过大" },
+      { score: 5, label: "30~50%", desc: "压力中等" },
+      { score: 10, label: "< 30%", desc: "压力可控" }
+    ]
+  },
+  {
+    title: "流动资金",
+    desc: "支付首付后的现金储备",
+    levels: [
+      { score: 0, label: "几乎耗尽", desc: "无应急金" },
+      { score: 5, label: "≥ 12个月", desc: "1年备用金" },
+      { score: 10, label: "≥ 36个月", desc: "3年备用金" }
+    ]
+  },
+  {
+    title: "收入前景",
+    desc: "工作稳定性及未来收入预期",
+    levels: [
+      { score: 0, label: "不稳定", desc: "前景不明朗" },
+      { score: 5, label: "一般", desc: "中规中矩" },
+      { score: 10, label: "优质", desc: "稳定且可期" }
+    ]
+  },
+  {
+    title: "房源优质度",
+    desc: "板块、学位、交通、户型综合评价",
+    levels: [
+      { score: 0, label: "差", desc: "条件较差" },
+      { score: 5, label: "一般", desc: "中等水平" },
+      { score: 10, label: "优质", desc: "出色品质" }
+    ]
+  },
+  {
+    title: "个人匹配度",
+    desc: "房源满足家庭自身需求的程度",
+    levels: [
+      { score: 0, label: "不匹配", desc: "满足很少" },
+      { score: 5, label: "部分匹配", desc: "满足一部分" },
+      { score: 10, label: "高度匹配", desc: "非常契合" }
+    ]
+  },
+  {
+    title: "市场趋势",
+    desc: "所在城市房地产市场走向",
+    levels: [
+      { score: 0, label: "下行", desc: "持续下跌" },
+      { score: 5, label: "横盘", desc: "平稳震荡" },
+      { score: 10, label: "上行", desc: "稳步上涨" }
+    ]
+  },
+  {
+    title: "信贷政策",
+    desc: "银行信贷环境与购房政策",
+    levels: [
+      { score: 0, label: "紧缩", desc: "限制较多" },
+      { score: 5, label: "平衡", desc: "政策平稳" },
+      { score: 10, label: "宽松", desc: "鼓励购买" }
+    ]
+  },
+  {
+    title: "议价空间",
+    desc: "与房东谈判降价的可能性",
+    levels: [
+      { score: 0, label: "无空间", desc: "不让价" },
+      { score: 5, label: "一般", desc: "小幅议价" },
+      { score: 10, label: "空间大", desc: "大幅砍价" }
+    ]
+  },
+  {
+    title: "房源稀缺度",
+    desc: "小区及周边同类在售房源",
+    levels: [
+      { score: 0, label: "供应充足", desc: "房源很多" },
+      { score: 5, label: "供应中等", desc: "中规中矩" },
+      { score: 10, label: "极稀缺", desc: "一房难求" }
+    ]
+  }
+];
+
+const scores = new Array(10).fill(0);
+let radarChart; // 全局变量存储雷达图实例
+
+function buildCards() {
+  const container = document.getElementById('questions');
+  questions.forEach((q, i) => {
+    const card = document.createElement('div');
+    card.className = 'card';
+    card.innerHTML = `
+      <div class="card-num">${String(i+1).padStart(2,'0')}</div>
+      <div class="card-title">${q.title}</div>
+      <div class="card-desc">${q.desc}</div>
+      <div class="slider-row">
+        <div class="slider-wrapper">
+          <div class="slider-labels">
+            <span class="slider-label-item">0 分</span>
+            <span class="slider-label-item">10 分</span>
+          </div>
+          <input type="range" min="0" max="10" value="0" id="slider-${i}" oninput="handleChange(${i}, this.value)">
+        </div>
+        <div class="score-badge" id="badge-${i}">0</div>
+      </div>
+      <div class="levels" id="levels-${i}">
+        ${q.levels.map((l,li) => `
+          <div class="level-item${li===0?' active':''}" id="level-${i}-${li}">
+            <span class="level-score">${l.score}分</span>
+            ${l.label}<br>${l.desc}
+          </div>
+        `).join('')}
+      </div>
+    `;
+    container.appendChild(card);
+  });
+}
+
+function handleChange(idx, val) {
+  val = parseInt(val);
+  scores[idx] = val;
+  document.getElementById(`badge-${idx}`).textContent = val;
+  
+  const levels = questions[idx].levels;
+  levels.forEach((l, li) => {
+    document.getElementById(`level-${idx}-${li}`).classList.remove('active');
+  });
+
+  let closestLi = 0;
+  let minDiff = Infinity;
+  levels.forEach((l, li) => {
+    const diff = Math.abs(l.score - val);
+    if (diff < minDiff) { minDiff = diff; closestLi = li; }
+  });
+  document.getElementById(`level-${idx}-${closestLi}`).classList.add('active');
+
+  updateResult();
+  updateRadarChart(); // 更新雷达图
+}
+
+function updateResult() {
+  const total = scores.reduce((a,b) => a+b, 0);
+  document.getElementById('topScore').textContent = total;
+  document.getElementById('topFill').style.width = total + '%';
+
+  // ========== 新增：核心维度识别逻辑（不改动权重，仅用于文案优化） ==========
+  // 1. 维度分类：锁定财务安全底线项
+  const dimensionCategories = {
+    financial: [1,2,3], // 财务安全类：月供收入比、流动资金、收入前景
+    demand: [0], // 需求刚性类
+    house: [4,5,9], // 房源价值类：优质度、匹配度、稀缺度
+    market: [6,7,8] // 市场交易类：趋势、政策、议价空间
+  };
+
+  // 2. 财务风险判断：任意财务项0分 / 财务项平均分＜3分，视为重大财务风险
+  const financialScores = dimensionCategories.financial.map(idx => scores[idx]);
+  const financialTotal = financialScores.reduce((a,b) => a+b, 0);
+  const financialAvg = financialTotal / financialScores.length;
+  const hasCriticalFinancialRisk = financialScores.some(s => s === 0) || financialAvg < 3;
+
+  // 3. 提取Top3核心优势 & Top3核心短板
+  const scoredItems = questions.map((q, idx) => ({
+    title: q.title,
+    score: scores[idx],
+    index: idx
+  }));
+  const topStrengths = [...scoredItems].sort((a,b) => b.score - a.score).slice(0,3);
+  const topWeaknesses = [...scoredItems].sort((a,b) => a.score - b.score).slice(0,3);
+
+  // 4. 提取短板中的财务风险项，用于文案精准提示
+  const financialWeaknesses = topWeaknesses.filter(item => dimensionCategories.financial.includes(item.index));
+
+  // ========== 优化：分区间精细化文案 & 决策建议 ==========
+  let color, verdict, desc;
+
+  // 区间1：总分≥70分（优质区间）
+  if (total >= 70) {
+    color = '#16a34a';
+    // 分有无重大财务风险，给出差异化结论
+    if (!hasCriticalFinancialRisk) {
+      verdict = '🔑 建议：综合条件优质，可果断出手';
+      desc = `总分 <strong>${total} 分</strong>。你的购房需求明确，家庭财务状况安全稳健，同时这套房源本身具备突出的稀缺性与匹配度，市场与政策环境也相对友好，核心优势集中在<strong>${topStrengths.map(s => s.title).join('、')}</strong>。
+      <br><br>
+      当前是非常优质的入手窗口期，等待反而可能面临优质房源流失或购房成本上升的风险，建议锁定标的，推进交易流程。`;
+    } else {
+      // 有重大财务风险，哪怕总分高，也警示风险，修正建议
+      verdict = '⚠️ 标的优质，但财务风险极高，暂缓出手';
+      color = '#dc2626';
+      desc = `总分 <strong>${total} 分</strong>。这套房源本身的价值、市场与政策环境均具备明显优势，核心亮点在于<strong>${topStrengths.map(s => s.title).join('、')}</strong>。
+      <br><br>
+      但必须高度警惕致命风险：你的家庭财务安全维度存在严重短板，<strong>${financialWeaknesses.map(w => w.title).join('、')}</strong>得分极低，此时入场将面临极大的现金流断裂、月供断供风险，可能严重冲击家庭财务安全。
+      <br><br>
+      建议先补足应急流动资金、优化月供收入比、稳定收入预期，解决财务端的核心问题后，再重新评估入手决策。`;
+    }
+  } 
+  // 区间2：总分50-69分（博弈区间）
+  else if (total >= 50) {
+    color = '#c2410c';
+    // 区分财务健康度，给出差异化博弈策略
+    if (!hasCriticalFinancialRisk) {
+      verdict = '✂️ 建议：具备博弈空间，可议价后入手';
+      desc = `总分 <strong>${total} 分</strong>。当前处于购房决策的博弈区间，你的家庭财务状况无致命风险，具备基本的购房承受能力，同时标的与市场环境有一定亮点，核心优势为<strong>${topStrengths.map(s => s.title).join('、')}</strong>，主要短板集中在<strong>${topWeaknesses.map(w => w.title).join('、')}</strong>。
+      <br><br>
+      你并非非买不可，建议掌握交易主动权：采用“底价策略”，向房东报出你能接受的最优心理底价，若能通过议价补齐短板对应的价格空间，可顺利入手；若议价不及预期，可继续观望备选房源，无需急于决策。`;
+    } else {
+      verdict = '⚠️ 财务风险突出，不建议强行入场';
+      color = '#dc2626';
+      desc = `总分 <strong>${total} 分</strong>。尽管房源或市场环境存在一定亮点，但你的家庭财务端存在严重短板，<strong>${financialWeaknesses.map(w => w.title).join('、')}</strong>得分极低，此时强行入场，将让家庭财务处于高风险状态，后续月供、应急支出都将面临巨大压力。
+      <br><br>
+      建议优先优化家庭现金流，降低负债预期，待财务状况达到安全区间后，再重新评估购房决策，切勿透支家庭财务安全强行上车。`;
+    }
+  } 
+  // 区间3：总分＜50分（观望区间）
+  else {
+    color = '#dc2626';
+    verdict = '⏳ 建议：当前时机不佳，按兵不动再观望';
+    desc = `总分 <strong>${total} 分</strong>。当前并非合适的购房入场时机，你的决策模型中存在多项核心短板，最突出的问题集中在<strong>${topWeaknesses.map(w => w.title).join('、')}</strong>，无论是家庭财务安全、购房需求紧迫性，还是标的价值、市场环境，均未达到安全入场的条件。
+    <br><br>
+    建议暂停购房计划，针对性补齐核心短板：若为财务问题，优先积累应急资金、稳定收入、降低负债；若为市场与标的问题，可持续关注市场走势，等待更友好的政策环境与更匹配的优质房源，切勿在条件不成熟时盲目入场。`;
+  }
+
+  // ========== 以下原有逻辑完全保留 ==========
+  document.getElementById('topScore').style.color = color;
+  document.getElementById('resultScore').textContent = total;
+  document.getElementById('resultScore').style.color = color;
+  document.getElementById('verdict').textContent = verdict;
+  document.getElementById('verdict').style.color = color;
+  document.getElementById('verdictDesc').innerHTML = desc;
+
+  const indicator = document.getElementById('zoneIndicator');
+  indicator.style.left = `calc(${total}% - 10px)`;
+
+  const bd = document.getElementById('breakdown');
+  bd.innerHTML = questions.map((q, i) => `
+    <div class="breakdown-item">
+      <div class="breakdown-name">${q.title}</div>
+      <div class="breakdown-val">${scores[i]}<span> / 10</span></div>
+    </div>
+  `).join('');
+}
+
+// 初始化雷达图
+function initRadarChart() {
+  const ctx = document.getElementById('radarChart').getContext('2d');
+  
+  // 为了雷达图更美观，我们将10个维度合并为6个维度（可选，也可以保留10个）
+  // 这里我做了一个简化分组，如果你想保留10个维度，可以直接用 questions.map(q => q.title)
+  const radarLabels = [
+    '需求紧迫性', '财务健康', '房源质量', 
+    '匹配程度', '市场环境', '交易条件'
+  ];
+  
+  // 初始数据
+  const initialData = [0, 0, 0, 0, 0, 0];
+
+  radarChart = new Chart(ctx, {
+    type: 'radar',
+    data: {
+      labels: radarLabels,
+      datasets: [{
+        label: '当前得分',
+        data: initialData,
+        backgroundColor: 'rgba(194, 65, 12, 0.2)',
+        borderColor: 'rgba(194, 65, 12, 1)',
+        borderWidth: 2,
+        pointBackgroundColor: 'rgba(194, 65, 12, 1)',
+        pointBorderColor: '#fff',
+        pointHoverBackgroundColor: '#fff',
+        pointHoverBorderColor: 'rgba(194, 65, 12, 1)'
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: true,
+      scales: {
+        r: {
+          angleLines: {
+            color: 'rgba(0, 0, 0, 0.1)'
+          },
+          grid: {
+            color: 'rgba(0, 0, 0, 0.1)'
+          },
+          suggestedMin: 0,
+          suggestedMax: 10,
+          ticks: {
+            stepSize: 2,
+            font: {
+              size: 12
+            }
+          },
+          pointLabels: {
+            font: {
+              size: 14, // 增大雷达图标签字体
+              family: "'Noto Serif SC', serif"
+            },
+            color: '#1e293b'
+          }
+        }
+      },
+      plugins: {
+        legend: {
+          display: false
+        }
+      }
+    }
+  });
+}
+
+// 更新雷达图数据
+function updateRadarChart() {
+  if (!radarChart) return;
+
+  // 这里的分组逻辑要和 initRadarChart 里的 labels 对应
+  // 分组策略：
+  // 0: 需求紧迫性 (index 0)
+  // 1: 财务健康 (index 1, 2, 3 求平均)
+  // 2: 房源质量 (index 4)
+  // 3: 匹配程度 (index 5)
+  // 4: 市场环境 (index 6, 7 求平均)
+  // 5: 交易条件 (index 8, 9 求平均)
+  
+  const groupedData = [
+    scores[0],
+    (scores[1] + scores[2] + scores[3]) / 3,
+    scores[4],
+    scores[5],
+    (scores[6] + scores[7]) / 2,
+    (scores[8] + scores[9]) / 2
+  ];
+
+  radarChart.data.datasets[0].data = groupedData;
+  radarChart.update();
+}
+
+// 初始化
+buildCards();
+initRadarChart(); // 初始化雷达图
+updateResult();
+</script>
+</body>
+</html>
